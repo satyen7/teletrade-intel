@@ -1,0 +1,19 @@
+{
+  "name": "teletrade-bot",
+  "version": "2.0.0",
+  "description": "Telegram → Google Sheets pipeline for trading channel monitoring",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "node-fetch": "^3.3.2",
+    "googleapis": "^140.0.1",
+    "dotenv": "^16.3.1"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
