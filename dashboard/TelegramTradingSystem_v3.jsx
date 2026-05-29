@@ -60,36 +60,18 @@ function SectionLabel({ children }) {
 
 // ─── Claude analysis ──────────────────────────────────────────────────────────
 async function analyzeMessages(msgList) {
-  const text = msgList.slice(0, 80).map(m => `[${m.channel}] ${m.text}`).join("\n\n");
+  const text = msgList.slice(0, 40).map(m => `[${m.channel}] ${(m.text||"").slice(0,200)}`).join("\n");
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       model: "claude-sonnet-4-20250514",
-      max_tokens: 1000,
+      max_tokens: 2000,
       messages: [{
         role: "user",
-        content: `You are a professional trading analyst. Analyze these Telegram trading channel messages. Return ONLY valid JSON — no markdown, no backticks, no extra text.
+        content: `You are a trading analyst. Analyze these messages. Return ONLY valid compact JSON (no markdown, no backticks). Keep ALL string values under 15 words. Max 5 signals.
 
-{
-  "overallSentiment": "BULLISH|BEARISH|NEUTRAL|CAUTIOUS",
-  "summary": "2-3 sentence executive summary",
-  "recommendation": "1-2 sentence actionable recommendation",
-  "markets": {
-    "STOCKS": { "sentiment": "BULLISH|BEARISH|NEUTRAL|CAUTIOUS", "note": "brief" },
-    "FOREX":  { "sentiment": "BULLISH|BEARISH|NEUTRAL|CAUTIOUS", "note": "brief" },
-    "CRYPTO": { "sentiment": "BULLISH|BEARISH|NEUTRAL|CAUTIOUS", "note": "brief" },
-    "GOLD":   { "sentiment": "BULLISH|BEARISH|NEUTRAL|CAUTIOUS", "note": "brief" }
-  },
-  "signals": [
-    { "asset":"","direction":"BUY|SELL|HOLD|WATCH","sentiment":"BULLISH|BEARISH|NEUTRAL|CAUTIOUS",
-      "channel":"","category":"Stocks|Forex|Crypto|Gold",
-      "summary":"","entry":null,"target":null,"stop":null }
-  ],
-  "themes": ["theme1","theme2","theme3","theme4"],
-  "risks": ["risk1","risk2","risk3"],
-  "emailSubject": "short punchy email subject"
-}
+{"overallSentiment":"BULLISH|BEARISH|NEUTRAL|CAUTIOUS","summary":"2 short sentences","recommendation":"1 short sentence","markets":{"STOCKS":{"sentiment":"BULLISH|BEARISH|NEUTRAL|CAUTIOUS","note":"brief"},"FOREX":{"sentiment":"BULLISH|BEARISH|NEUTRAL|CAUTIOUS","note":"brief"},"CRYPTO":{"sentiment":"BULLISH|BEARISH|NEUTRAL|CAUTIOUS","note":"brief"},"GOLD":{"sentiment":"BULLISH|BEARISH|NEUTRAL|CAUTIOUS","note":"brief"}},"signals":[{"asset":"","direction":"BUY|SELL|HOLD|WATCH","sentiment":"BULLISH|BEARISH|NEUTRAL|CAUTIOUS","channel":"","category":"Stocks|Forex|Crypto|Gold","summary":"brief","entry":null,"target":null,"stop":null}],"themes":["t1","t2","t3","t4"],"risks":["r1","r2","r3"],"emailSubject":"subject"}
 
 Messages:
 ${text}`
@@ -158,22 +140,21 @@ export default function App() {
     try { await window.storage.set("tt_sheet_id", id); } catch {}
   };
 
-  // ── Auto-fetch from Google Sheets CSV export URL ──────────────────────────
+  // ── Fetch from bot API server (no CORS issues) ────────────────────────────
   const fetchFromSheets = useCallback(async (id) => {
-    const sheetIdToUse = id || savedSheetId;
-    if (!sheetIdToUse) { setError("No Sheet ID saved. Enter it in the Setup tab."); return; }
+    const serverUrl = id || savedSheetId;
+    if (!serverUrl) { setError("No server URL saved. Enter your Railway URL in the Setup tab."); return; }
     setAutoStatus("fetching"); setError(null);
     try {
-      // Public Google Sheets CSV export URL
-      const csvUrl = `https://docs.google.com/spreadsheets/d/${sheetIdToUse}/gviz/tq?tqx=out:csv&sheet=Messages`;
-      const res = await fetch(csvUrl);
-      if (!res.ok) throw new Error("Could not fetch sheet — make sure it's shared publicly (Viewer)");
-      const csv = await res.text();
-      const msgs = parseSheetsCSV(csv);
-      if (!msgs.length) throw new Error("No messages found in sheet today");
+      const url = `${serverUrl.replace(/\/$/, "")}/data?hours=24&limit=100`;
+      const res  = await fetch(url);
+      if (!res.ok) throw new Error(`Server returned ${res.status} — is your Railway bot running?`);
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || "Server error");
+      if (!json.messages?.length) throw new Error("No messages yet — bot is running but channels haven't posted. Try sample analysis.");
       setAutoStatus("ok");
       setSource("auto");
-      await runAnalysis(msgs);
+      await runAnalysis(json.messages);
     } catch (e) {
       setAutoStatus("error");
       setError(e.message);
@@ -687,14 +668,15 @@ ${activeAnalysis.risks?.map(r=>`• ${r}`).join("\n")}
                 n:"04", color:"#FCD34D", title:"Connect This Dashboard",
                 content: <div>
                   <div style={{ fontSize:13, color:"rgba(255,255,255,0.6)", lineHeight:1.9, marginBottom:14 }}>
-                    Share your Google Sheet publicly (Viewer), then paste the Sheet ID here.<br/>
-                    The dashboard will auto-fetch and analyze each time you hit Refresh.
+                    Once your bot is deployed on Railway, paste the public URL here.<br/>
+                    e.g. <strong style={{color:"#38BDF8"}}>https://teletrade-intel.up.railway.app</strong><br/>
+                    The dashboard will call <code style={{background:"rgba(255,255,255,0.08)",padding:"1px 6px",borderRadius:4}}>/data</code> on your server — no CORS issues.
                   </div>
                   <div style={{ display:"flex", gap:8 }}>
                     <input
                       value={sheetId}
                       onChange={e=>setSheetId(e.target.value)}
-                      placeholder="Paste Google Sheet ID here…"
+                      placeholder="https://your-app.up.railway.app"
                       style={{
                         flex:1, background:"rgba(255,255,255,0.06)", border:"1px solid rgba(255,255,255,0.12)",
                         borderRadius:8, padding:"9px 14px", color:"#fff", fontSize:13, outline:"none",
